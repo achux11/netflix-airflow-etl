@@ -5,14 +5,18 @@ from datetime import datetime
 import psycopg2
 
 
-def run_sql(sql):
-    conn = psycopg2.connect(
+def get_connection():
+    return psycopg2.connect(
         host="localhost",
         port=5433,
         database="learning",
         user="postgres",
         password=os.getenv("POSTGRES_PASSWORD")
     )
+
+
+def run_sql(sql):
+    conn = get_connection()
     cur = conn.cursor()
     cur.execute(sql)
     conn.commit()
@@ -20,11 +24,29 @@ def run_sql(sql):
     conn.close()
 
 
+def fetch_one(sql):
+    conn = get_connection()
+    cur = conn.cursor()
+    cur.execute(sql)
+    row = cur.fetchone()
+    cur.close()
+    conn.close()
+    return row
+
+
 def validate_data():
-    run_sql("""
-        SELECT COUNT(*)
+    """Stop the pipeline before any table is rebuilt if the raw data is empty or broken."""
+    total, missing_titles = fetch_one("""
+        SELECT
+            COUNT(*),
+            COUNT(*) FILTER (WHERE title IS NULL)
         FROM netflix_data;
     """)
+    if total == 0:
+        raise ValueError("netflix_data is empty, so the pipeline stopped before rebuilding any table.")
+    if missing_titles == total:
+        raise ValueError("Every row in netflix_data is missing a title, so the pipeline stopped.")
+    print(f"Validation passed: {total} rows, {missing_titles} without a title will be dropped.")
 
 
 def create_clean_table():
